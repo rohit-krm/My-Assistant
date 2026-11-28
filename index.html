@@ -108,7 +108,7 @@
             </div>
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <h2 id="headerTitle" class="font-bold text-white text-base sm:text-lg truncate">Acupressure Assistant</h2>
+                <h2 id="headerTitle" class="font-bold text-white text-base sm:text-lg truncate">Saarthi Assistant</h2>
                 <span id="headerConnBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-400/20 text-amber-200 border border-amber-300/30 shrink-0">
                   <span class="w-1.5 h-1.5 rounded-full bg-amber-300"></span> कनेक्ट हो रहा है...
                 </span>
@@ -126,9 +126,9 @@
             </div>
 
             <div class="relative">
-              <!-- Circular Gmail DP Button -->
+              <!-- Circular Gmail DP Button (referrerpolicy="no-referrer" fixes PWA DP hiding) -->
               <button onclick="toggleHeaderMenu()" id="headerMenuBtn" class="w-9 h-9 rounded-full overflow-hidden border-2 border-white/80 shadow-xs flex items-center justify-center bg-white/20 text-white font-bold text-sm hover:scale-105 transition-transform" title="प्रोफ़ाइल और क्रेडिट्स">
-                <img id="headerUserDpImg" src="" alt="DP" class="hidden w-full h-full object-cover">
+                <img id="headerUserDpImg" src="" referrerpolicy="no-referrer" alt="DP" class="hidden w-full h-full object-cover">
                 <span id="headerUserDpFallback">U</span>
               </button>
 
@@ -136,14 +136,14 @@
               <div id="headerDropdown" class="hidden absolute right-0 mt-2 w-68 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 py-2.5 z-50">
                 <div class="px-4 pb-3 border-b border-slate-100">
                   <div class="flex items-center gap-2.5">
-                    <img id="menuUserDpImg" src="" alt="DP" class="hidden w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0">
+                    <img id="menuUserDpImg" src="" referrerpolicy="no-referrer" alt="DP" class="hidden w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0">
                     <div class="min-w-0 flex-1">
                       <p id="menuUserName" class="text-sm font-bold text-slate-900 truncate">Guest User</p>
                       <p id="menuUserEmail" class="text-[11px] text-slate-500 truncate">Not signed in</p>
                     </div>
                   </div>
 
-                  <!-- Live Credit Meter (x used out of y + Bonus) -->
+                  <!-- Live Credit Meter -->
                   <div class="mt-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
                     <div class="flex items-center justify-between text-xs font-semibold">
                       <span class="text-slate-600">आज के क्रेडिट्स</span>
@@ -246,7 +246,7 @@
               <textarea 
                 id="messageInput" 
                 rows="1" 
-                placeholder="लक्षण या समस्या यहाँ लिखें..." 
+                placeholder="अपना प्रश्न यहाँ लिखें..." 
                 class="w-full bg-transparent border-0 resize-none py-2 px-1 text-slate-900 placeholder-slate-400 text-base max-h-28 leading-snug outline-none no-scrollbar select-text"
                 onfocus="handleInputFocus()"
                 oninput="onInputTextChanged(this)"
@@ -276,7 +276,7 @@
               </div>
             </div>
 
-            <button type="button" id="primaryActionBtn" onclick="handlePrimaryActionClick()" class="w-12 h-12 rounded-full text-white shadow-md transition-transform active:scale-95 shrink-0 flex items-center justify-center" style="background-color: var(--accent-bg);">
+            <button type="button" id="primaryActionBtn" onclick="handlePrimaryActionClick()" class="w-12 h-12 rounded-full text-white shadow-md transition-all active:scale-95 shrink-0 flex items-center justify-center" style="background-color: var(--accent-bg);">
               <i data-lucide="mic" id="primaryActionIcon" class="w-5 h-5"></i>
             </button>
           </div>
@@ -285,9 +285,9 @@
     </main>
   </div>
 
-  <!-- Mandatory Google Sign-In Gate Modal -->
+  <!-- Mandatory Google Sign-In & Smart Approval Gate Modal -->
   <div id="authModal" class="fixed inset-0 bg-slate-900/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-sm w-full p-7 shadow-2xl border border-slate-100 text-center space-y-5">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-7 shadow-2xl border border-slate-100 text-center space-y-4">
       <div class="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center shadow-md" style="background: linear-gradient(135deg, #075e54 0%, #0d9488 100%);">
         <svg class="w-8 h-8 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>
@@ -295,16 +295,46 @@
         </svg>
       </div>
       <div>
-        <h3 class="text-xl font-bold text-slate-900">Saarthi में स्वागत है</h3>
-        <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">सहायक से चर्चा करने के लिए अपने सत्यापित <b>Gmail खाते</b> से लॉगिन करें।</p>
+        <h3 id="authModalTitle" class="text-xl font-bold text-slate-900">Saarthi में स्वागत है</h3>
+        <p id="authModalSub" class="text-xs text-slate-500 mt-1.5 leading-relaxed">सहायक से चर्चा करने के लिए अपने सत्यापित <b>Gmail खाते</b> से लॉगिन करें।</p>
       </div>
 
-      <!-- Official Google Sign-In Button Container -->
-      <div class="flex justify-center py-1">
+      <!-- 1. Official Google Sign-In Button Container -->
+      <div id="googleSignInSection" class="flex justify-center py-1">
         <div id="googleSignInBtnWrap"></div>
       </div>
 
-      <div id="authStatusBox" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800 leading-relaxed"></div>
+      <!-- 2. Circular Spinner Animation while Verifying Sign-In -->
+      <div id="authVerifyingSpinner" class="hidden flex-col items-center justify-center py-3 space-y-2.5">
+        <div class="saarthi-spin-ring"></div>
+        <p class="text-xs font-semibold text-teal-800">आपका Google खाता सत्यापित हो रहा है...</p>
+      </div>
+
+      <!-- 3. Pending Approval View (Hides Google Button, Shows Refresh + Cooldown + Auto-Login) -->
+      <div id="authPendingSection" class="hidden space-y-3.5 pt-1">
+        <div class="p-3.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-amber-900 space-y-2">
+          <div class="flex items-center justify-center gap-2">
+            <span class="saarthi-pulse-dot"></span>
+            <span class="text-xs font-bold tracking-wide">स्वीकृति (Approval) प्रतीक्षारत</span>
+          </div>
+          <p id="pendingUserEmailBadge" class="text-[11px] font-semibold text-amber-800/90 truncate"></p>
+          <p id="pendingStatusMessage" class="text-xs text-amber-900/90 leading-relaxed">
+            आपका पंजीकरण प्राप्त हो गया है। व्यवस्थापक की स्वीकृति के बाद यह अपने-आप खुल जाएगा।
+          </p>
+        </div>
+
+        <button type="button" id="checkApprovalBtn" onclick="manualCheckApprovalStatus()" class="w-full py-2.5 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-slate-300 disabled:text-slate-600 text-white text-xs font-semibold shadow-xs flex items-center justify-center gap-2 transition-colors">
+          <i data-lucide="refresh-cw" id="checkApprovalIcon" class="w-3.5 h-3.5"></i>
+          <span id="checkApprovalBtnText">अप्रूवल स्थिति जांचें</span>
+        </button>
+
+        <p id="cooldownNoticeText" class="hidden text-[11px] font-medium text-slate-500"></p>
+
+        <button type="button" onclick="resetToGoogleSignIn()" class="text-[11px] font-semibold text-slate-500 hover:text-slate-800 underline">
+          दूसरा Gmail खाता चुनें
+        </button>
+      </div>
+
       <p id="authErrorMsg" class="hidden text-xs font-semibold text-rose-600"></p>
     </div>
   </div>
