@@ -1,10 +1,23 @@
 // =========================================================
-// assistants-config.js - Assistant Themes, Icons & Text Formatting
+// assistants-config.js - Assistant Themes, Icon Mapper & Text Formatting
 // =========================================================
 
 const MAX_FILE_BYTES = 30 * 1024 * 1024; // 30 MB Max
 const MAX_PDF_PAGES = 300;              // 300 Pages Max
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+// Maps Google Material Icon names (from Sheet) to valid Lucide Icon names
+const ICON_ALIAS_MAP = {
+  'spa': 'flower-2',
+  'explore': 'compass',
+  'eco': 'leaf',
+  'local_florist': 'flower',
+  'self_improvement': 'heart-pulse',
+  'home': 'home',
+  'yard': 'sprout',
+  'psychiatry': 'sprout',
+  'healing': 'heart-pulse'
+};
 
 const ASSISTANT_PALETTES = {
   'ACU': {
@@ -15,7 +28,7 @@ const ASSISTANT_PALETTES = {
     chipBg: 'bg-emerald-50 text-emerald-900 border-emerald-200',
     sideActive: 'bg-emerald-50 border-emerald-200',
     sideBadge: 'bg-emerald-700',
-    defaultIcon: 'sprout'
+    defaultIcon: 'flower-2'
   },
   'VASTU': {
     headerBg: '#9a3412',
@@ -62,9 +75,24 @@ function formatDisplayName(ast) {
 }
 
 function getAssistantIcon(ast) {
-  if (ast && ast.icon && ast.icon.trim()) return ast.icon.trim();
   const p = getPalette(ast ? ast.id : 'ACU');
-  return p.defaultIcon || 'sprout';
+  const fallback = p.defaultIcon || 'sprout';
+  if (!ast || !ast.icon || !ast.icon.trim()) return fallback;
+
+  const raw = ast.icon.trim().toLowerCase();
+  const mapped = ICON_ALIAS_MAP[raw] || raw;
+
+  // Convert kebab-case (e.g. 'flower-2') to PascalCase ('Flower2') to verify in lucide.icons
+  if (window.lucide && lucide.icons) {
+    const pascalKey = mapped
+      .split('-')
+      .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+      .join('');
+    if (!lucide.icons[pascalKey] && !lucide.icons[mapped]) {
+      return fallback;
+    }
+  }
+  return mapped;
 }
 
 function escapeHtml(s) {
