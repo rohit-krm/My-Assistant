@@ -6,6 +6,7 @@ const APPS_SCRIPT_API_URL = "https://script.google.com/macros/s/AKfycbxOxUN1RcHS
 const MAX_FILE_BYTES = 30 * 1024 * 1024; // 30 MB Max
 const MAX_PDF_PAGES = 300;              // 300 Pages Max
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const BOOTSTRAP_CACHE_KEY = 'saarthi_bootstrap_cache_v1';
 
 // 1. Custom Saarthi PWA Manifest Setup
 (function setupSaarthiPWA() {
@@ -137,7 +138,7 @@ if (window.visualViewport) {
 window.addEventListener('resize', syncViewportHeight);
 
 // =========================================================
-// 3. App State & Palettes
+// 3. App State, Connection Lock & Palettes
 // =========================================================
 let currentFontSize = Number(localStorage.getItem('gyanhub_font')) || 17;
 let allAssistants = [];
@@ -145,7 +146,8 @@ let allModes = [];
 let activeAssistant = null;
 let activeModeId = null;
 let pendingAttachment = null;
-let currentUserProfile = null; // { email, fullName, dpUrl, baseLimit, bonusCredits, totalAllowed, todayUsed, remaining }
+let currentUserProfile = null;
+let isBackendConnected = false; // Smart Send Lock flag
 
 // Continuous Voice State
 let isRecordingVoice = false;
@@ -172,6 +174,15 @@ const ASSISTANT_PALETTES = {
     chipBg: 'bg-amber-50 text-amber-900 border-amber-200',
     sideActive: 'bg-amber-50 border-amber-200',
     sideBadge: 'bg-amber-700'
+  },
+  'GARDEN': {
+    headerBg: '#15803d',
+    accentBg: '#16a34a',
+    chatCanvas: '#edf5ee',
+    userBubble: '#dcfce7',
+    chipBg: 'bg-green-50 text-green-900 border-green-200',
+    sideActive: 'bg-green-50 border-green-200',
+    sideBadge: 'bg-green-700'
   }
 };
 
@@ -193,8 +204,13 @@ document.addEventListener('DOMContentLoaded', () => {
   updateFontDisplay();
   updateInstallMenuState();
   buildWaveBars();
+
+  // 1. Instant 0-second render from local structure cache if available
+  hydrateFromLocalCache();
+
+  // 2. Check Gmail login & sync live backend in background
   checkLogin();
-  fetchBootstrapData();
+  fetchBootstrapData(false);
 
   document.addEventListener('click', (e) => {
     const dd = document.getElementById('headerDropdown');
@@ -382,9 +398,10 @@ function logoutUser() {
 }
 
 // =========================================================
-// 5. Bootstrap, Assistant & Persistent Mode Memory
+// 5. Instant Local Structure Cache + Smart Send Lock
 // =========================================================
 function setConnectionUI(connected, subtitle) {
+  isBackendConnected = Boolean(connected);
   const badge = document.getElementById('headerConnBadge');
   const subEl = document.getElementById('headerSubtitle');
   const sideText = document.getElementById('backendStatusText');
@@ -394,37 +411,97 @@ function setConnectionUI(connected, subtitle) {
   if (connected) {
     badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-400/20 text-emerald-100 border border-emerald-300/30 shrink-0';
     badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span> Connected';
-    const cleanSub = (subtitle || '').replace(/^[●\s]*ऑनलाइन\s*[•·-]?\s*/i, '').trim();
-    subEl.textContent = cleanSub;
+    if (subtitle !== undefined) {
+      const cleanSub = (subtitle || '').replace(/^[●\s]*ऑनलाइन\s*[•·-]?\s*/i, '').trim();
+      subEl.textContent = cleanSub;
+    }
     sideText.textContent = 'Backend Synced';
     pingDot.className = 'animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75';
     solidDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500';
   } else {
     badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-400/20 text-amber-100 border border-amber-300/30 shrink-0';
-    badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-300"></span> कनेक्ट हो रहा है...';
-    subEl.textContent = '';
+    badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse"></span> Connecting...';
+    if (subtitle !== undefined && subtitle !== '') {
+      const cleanSub = (subtitle || '').replace(/^[●\s]*ऑनलाइन\s*[•·-]?\s*/i, '').trim();
+      subEl.textContent = cleanSub;
+    }
     sideText.textContent = 'Connecting...';
+    pingDot.className = 'animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75';
+    solidDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500';
+  }
+
+  updatePrimaryActionBtn();
+}
+
+function hydrateFromLocalCache() {
+  try {
+    const raw = localStorage.getItem(BOOTSTRAP_CACHE_KEY);
+    if (!raw) {
+      setConnectionUI(false, '');
+      return;
+    }
+    const cached = JSON.parse(raw);
+    if (cached.googleClientId) {
+      initGoogleSignInButton(cached.googleClientId);
+    }
+    if (cached.assistants && cached.assistants.length > 0) {
+      allAssistants = cached.assistants;
+      allModes = cached.modes || [];
+      renderSidebar();
+
+      const savedId = localStorage.getItem('gyanhub_active_ast');
+      const initialId = allAssistants.some(a => a.id === savedId) ? savedId : allAssistants[0].id;
+      selectAssistant(initialId, false); // Render UI immediately in Connecting state
+    }
+    setConnectionUI(false);
+  } catch (e) {
+    setConnectionUI(false, '');
   }
 }
 
 function fetchBootstrapData(forceClear = false) {
-  setConnectionUI(false, '');
+  setConnectionUI(false);
   callBackend(forceClear ? 'refreshCache' : 'bootstrap', {})
     .then(res => {
       if (res && res.googleClientId) {
         initGoogleSignInButton(res.googleClientId);
       }
       if (res && res.success && res.assistants && res.assistants.length > 0) {
+        // Save fresh structure to localStorage for instant next launch
+        try {
+          localStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify({
+            googleClientId: res.googleClientId || '',
+            assistants: res.assistants,
+            modes: res.modes || []
+          }));
+        } catch (e) {}
+
+        const hadCachedAst = activeAssistant && res.assistants.some(a => a.id === activeAssistant.id);
         allAssistants = res.assistants;
         allModes = res.modes || [];
         renderSidebar();
 
         const savedId = localStorage.getItem('gyanhub_active_ast');
         const initialId = allAssistants.some(a => a.id === savedId) ? savedId : allAssistants[0].id;
-        selectAssistant(initialId);
+
+        if (!hadCachedAst || forceClear) {
+          selectAssistant(initialId, true);
+        } else {
+          // Silently update metadata & unlock Send button without disrupting user typing
+          const updatedAst = allAssistants.find(a => a.id === activeAssistant.id) || allAssistants[0];
+          activeAssistant = updatedAst;
+          renderModesBar(allModes.filter(m => m.assistantId === updatedAst.id));
+          setConnectionUI(true, updatedAst.subtitle);
+        }
       }
     })
-    .catch(err => showToast('कनेक्शन त्रुटि: ' + err.message));
+    .catch(err => {
+      // If local cache already loaded UI, allow user to try sending instead of staying locked forever
+      if (allAssistants.length > 0 && activeAssistant) {
+        setConnectionUI(true, activeAssistant.subtitle);
+      }
+      showToast('कनेक्शन त्रुटि: ' + err.message);
+    });
 }
 
 function syncBackendModes() {
@@ -458,7 +535,7 @@ function renderSidebar() {
     const displayName = formatDisplayName(ast);
 
     return `
-      <button onclick="selectAssistant('${ast.id}')" class="w-full flex items-center gap-3 p-2.5 rounded-xl text-left transition-all ${isSelected ? `${p.sideActive} border shadow-2xs` : 'hover:bg-slate-100 border border-transparent'}">
+      <button onclick="selectAssistant('${ast.id}', isBackendConnected)" class="w-full flex items-center gap-3 p-2.5 rounded-xl text-left transition-all ${isSelected ? `${p.sideActive} border shadow-2xs` : 'hover:bg-slate-100 border border-transparent'}">
         <div class="w-10 h-10 rounded-xl ${p.sideBadge} text-white flex items-center justify-center shrink-0">
           <i data-lucide="${ast.id.toUpperCase() === 'VASTU' ? 'compass' : 'sprout'}" class="w-5 h-5"></i>
         </div>
@@ -476,7 +553,7 @@ function getSavedModeKey(astId) {
   return 'saarthi_saved_mode_' + (astId || 'ACU').toUpperCase();
 }
 
-function selectAssistant(id) {
+function selectAssistant(id, markConnected = true) {
   const ast = allAssistants.find(a => a.id === id) || allAssistants[0];
   if (!ast) return;
   activeAssistant = ast;
@@ -494,7 +571,7 @@ function selectAssistant(id) {
 
   document.getElementById('headerTitle').textContent = formatDisplayName(ast);
   document.getElementById('messageInput').placeholder = ast.placeholder || 'अपना प्रश्न लिखें...';
-  setConnectionUI(true, ast.subtitle);
+  setConnectionUI(markConnected, ast.subtitle);
 
   const astModes = allModes.filter(m => m.assistantId === ast.id);
   const rememberedMode = localStorage.getItem(getSavedModeKey(ast.id));
@@ -661,7 +738,7 @@ function streamFormattedWords(bodyId, footerId, fullHtml) {
 }
 
 // =========================================================
-// 7. Input, Emoji, Voice & Attachments
+// 7. Input, Emoji, Voice & Attachments (Always Active While Connecting)
 // =========================================================
 function toggleEmojiTray() {
   document.getElementById('emojiPickerTray').classList.toggle('hidden');
@@ -677,10 +754,13 @@ function insertQuickEmoji(str) {
 function updatePrimaryActionBtn() {
   const btn = document.getElementById('primaryActionBtn');
   const icon = document.getElementById('primaryActionIcon');
+  if (!btn || !icon) return;
 
+  // Voice recording & stopping ALWAYS remain active even while Connecting...
   if (isRecordingVoice) {
     btn.style.backgroundColor = '#16a34a';
     btn.classList.add('animate-pulse');
+    btn.classList.remove('opacity-50', 'cursor-not-allowed');
     icon.setAttribute('data-lucide', 'check');
     lucide.createIcons();
     return;
@@ -690,8 +770,19 @@ function updatePrimaryActionBtn() {
   btn.style.backgroundColor = 'var(--accent-bg)';
   const hasText = document.getElementById('messageInput').value.trim().length > 0;
   const hasFile = pendingAttachment !== null;
+  const isSendMode = hasText || hasFile;
 
-  icon.setAttribute('data-lucide', (hasText || hasFile) ? 'send-horizontal' : 'mic');
+  icon.setAttribute('data-lucide', isSendMode ? 'send-horizontal' : 'mic');
+
+  // Lock Send button visually while backend is still Connecting...
+  if (isSendMode && !isBackendConnected) {
+    btn.classList.add('opacity-50', 'cursor-not-allowed');
+    btn.title = 'सर्वर से जुड़ रहा है, कृपया प्रतीक्षा करें...';
+  } else {
+    btn.classList.remove('opacity-50', 'cursor-not-allowed');
+    btn.title = isSendMode ? 'भेजें' : 'बोलकर लिखें';
+  }
+
   lucide.createIcons();
 }
 
@@ -704,14 +795,27 @@ function onInputTextChanged(el) {
 function handlePrimaryActionClick() {
   if (isRecordingVoice) { finishVoiceRecording(); return; }
   const hasText = document.getElementById('messageInput').value.trim().length > 0;
-  if (hasText || pendingAttachment) sendChatQuery();
-  else startVoiceRecording();
+  if (hasText || pendingAttachment) {
+    if (!isBackendConnected) {
+      showToast('सर्वर से जुड़ रहा है, कृपया 1–2 सेकंड प्रतीक्षा करें...');
+      return;
+    }
+    sendChatQuery();
+  } else {
+    startVoiceRecording();
+  }
 }
 
 function handleKeyDown(e) {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
-    if (document.getElementById('messageInput').value.trim() || pendingAttachment) sendChatQuery();
+    if (document.getElementById('messageInput').value.trim() || pendingAttachment) {
+      if (!isBackendConnected) {
+        showToast('सर्वर से जुड़ रहा है, कृपया 1–2 सेकंड प्रतीक्षा करें...');
+        return;
+      }
+      sendChatQuery();
+    }
   }
 }
 
@@ -941,14 +1045,23 @@ function removeAttachment() {
 }
 
 // =========================================================
-// 8. Send Query with Gmail Guard, Credit Check & Shimmer Loader
+// 8. Send Query with Connection Lock, Gmail Guard & Shimmer Loader
 // =========================================================
 function sendSuggested(q) {
+  if (!isBackendConnected) {
+    showToast('सर्वर से जुड़ रहा है, कृपया 1–2 सेकंड प्रतीक्षा करें...');
+    return;
+  }
   document.getElementById('messageInput').value = q;
   sendChatQuery();
 }
 
 function sendChatQuery() {
+  if (!isBackendConnected) {
+    showToast('सर्वर से जुड़ रहा है, कृपया 1–2 सेकंड प्रतीक्षा करें...');
+    return;
+  }
+
   // Block if not signed in with Gmail
   if (!currentUserProfile || !currentUserProfile.email) {
     document.getElementById('authModal').classList.remove('hidden');
