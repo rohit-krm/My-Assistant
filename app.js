@@ -227,7 +227,7 @@ function hydrateFromBootstrapCache() {
 
 function fetchBootstrapData(forceClear = false) {
   setConnectionUI(false, activeAssistant ? activeAssistant.subtitle : '');
-  callBackend(forceClear ? 'refreshCache' : 'bootstrap', {})
+  return callBackend(forceClear ? 'refreshCache' : 'bootstrap', {})
     .then(res => {
       if (res && res.googleClientId) initGoogleSignInButton(res.googleClientId);
       if (res && res.success && res.assistants && res.assistants.length > 0) {
@@ -243,19 +243,33 @@ function fetchBootstrapData(forceClear = false) {
         const initialId = allAssistants.some(a => a.id === savedId) ? savedId : allAssistants[0].id;
         selectAssistant(initialId, true);
       }
+      return res;
     })
-    .catch(err => showToast('कनेक्शन त्रुटि: ' + err.message));
+    .catch(err => {
+      showToast('कनेक्शन त्रुटि: ' + err.message);
+      throw err;
+    });
 }
 
 function syncBackendModes() {
   const icon = document.getElementById('syncIcon');
-  icon.classList.add('animate-spin');
-  fetchBootstrapData(true);
-  if (currentUserProfile && currentUserProfile.email) checkLogin();
-  setTimeout(() => {
-    icon.classList.remove('animate-spin');
-    showToast('सभी असिस्टेंट और मोड्स सिंक हो गए हैं');
-  }, 900);
+  const btn = icon ? icon.closest('button') : null;
+  if (btn && btn.disabled) return;
+
+  if (btn) btn.disabled = true;
+  if (icon) icon.classList.add('animate-spin');
+
+  fetchBootstrapData(true)
+    .then(() => {
+      if (currentUserProfile && currentUserProfile.email) checkLogin();
+      showToast('सभी असिस्टेंट और मोड्स सिंक हो गए हैं');
+    })
+    .catch(() => {})
+    .finally(() => {
+      const currentIcon = document.getElementById('syncIcon');
+      if (currentIcon) currentIcon.classList.remove('animate-spin');
+      if (btn) btn.disabled = false;
+    });
 }
 
 function renderSidebar() {
