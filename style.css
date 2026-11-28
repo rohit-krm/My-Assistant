@@ -5,97 +5,136 @@
   --user-bubble: #dcf8c6;
 }
 
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
 html, body {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  overscroll-behavior: none;
   background-color: var(--chat-canvas);
   font-family: 'Inter', 'Noto Sans Devanagari', sans-serif;
 }
 
-/* Fixed Viewport Shell: Keeps Header 100% Sticky when Mobile Keyboard Opens */
 #appShell {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
+  width: 100%;
   height: 100dvh;
   display: flex;
   overflow: hidden;
 }
 
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-
-/* Shaded WhatsApp Wallpaper so elevated bubbles stand out clearly */
-.wa-wallpaper {
-  background-color: var(--chat-canvas);
-  background-image:
-    radial-gradient(rgba(7, 94, 84, 0.075) 1px, transparent 1px),
-    linear-gradient(180deg, rgba(0,0,0,0.025) 0%, rgba(0,0,0,0.06) 100%);
-  background-size: 22px 22px, 100% 100%;
-  transition: background-color 0.25s ease;
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-/* Elevated Chat Bubbles */
+/* WhatsApp Subtle Doodle Pattern Wallpaper */
+.wa-wallpaper {
+  background-color: var(--chat-canvas);
+  background-image: radial-gradient(rgba(0, 0, 0, 0.045) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+
+/* Elevated Message Bubbles */
 .bubble-elevated-bot {
   background: #ffffff;
-  box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.13), 0 1px 3px rgba(15, 23, 42, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 1px 1px rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(15, 23, 42, 0.05);
 }
 
 .bubble-elevated-user {
-  background-color: var(--user-bubble);
-  box-shadow: 0 3px 10px -2px rgba(7, 94, 84, 0.17), 0 1px 3px rgba(15, 23, 42, 0.08);
-  border: 1px solid rgba(0, 0, 0, 0.04);
+  background: var(--user-bubble);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  border: 1px solid rgba(15, 23, 42, 0.05);
 }
 
-@keyframes fadeSlideUp {
-  from { opacity: 0; transform: translateY(8px); }
+/* AI Rich Text & Subtle Small Italic Citation */
+.ai-rich-body .ai-heading {
+  display: block;
+  font-weight: 700;
+  color: #0f172a;
+  margin-top: 0.45rem;
+  margin-bottom: 0.15rem;
+}
+
+.ai-ref-note {
+  display: block;
+  margin-top: 0.55rem;
+  font-size: 12px;
+  line-height: 1.4;
+  font-style: italic;
+  font-weight: 400;
+  color: #64748b;
+}
+
+/* Message Entry Animation */
+@keyframes msgPopIn {
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.msg-animate { animation: fadeSlideUp 0.22s ease-out forwards; }
+.msg-animate {
+  animation: msgPopIn 0.18s ease-out;
+}
 
-/* Smooth Shimmer Skeleton Animation */
-@keyframes shimmerSweep {
+/* Shimmer Loader */
+@keyframes shimmerSlide {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
 }
 .shimmer-line {
+  border-radius: 999px;
   background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
   background-size: 200% 100%;
-  animation: shimmerSweep 1.4s infinite linear;
-  border-radius: 6px;
+  animation: shimmerSlide 1.3s infinite linear;
 }
 
-.ai-rich-body b, .ai-rich-body strong { font-weight: 700; color: #0f172a; }
-.ai-rich-body em {
-  display: block;
-  margin-top: 8px;
-  padding-top: 6px;
-  border-top: 1px dashed #cbd5e1;
-  font-size: 0.82em;
-  color: #475569;
-  font-style: italic;
-}
-.ai-heading {
-  display: block;
-  font-weight: 700;
-  font-size: 1.04em;
-  color: #0f172a;
-  margin-top: 8px;
-  margin-bottom: 2px;
-}
-
-@keyframes waveDance {
-  0%, 100% { height: 6px; }
-  50% { height: 22px; }
+/* Voice Recording Wave Bars */
+@keyframes voiceWavePulse {
+  0%, 100% { height: 6px; opacity: 0.55; }
+  50% { height: 22px; opacity: 1; }
 }
 .wave-bar-active {
-  width: 3.5px;
-  border-radius: 9999px;
-  animation: waveDance 0.7s infinite ease-in-out;
+  width: 3px;
+  height: 8px;
+  border-radius: 999px;
+  animation: voiceWavePulse 0.85s infinite ease-in-out;
+}
+
+/* Auth Verifying Circular Spinner Ring */
+@keyframes saarthiSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+.saarthi-spin-ring {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid #ccfbf1;
+  border-top-color: #0f766e;
+  animation: saarthiSpin 0.8s linear infinite;
+}
+
+/* Pending Approval Gentle Pulse Dot */
+@keyframes saarthiPulseGlow {
+  0%, 100% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.5); }
+  50% { transform: scale(1.18); opacity: 0.85; box-shadow: 0 0 0 6px rgba(217, 119, 6, 0); }
+}
+.saarthi-pulse-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: #d97706;
+  animation: saarthiPulseGlow 1.6s infinite ease-in-out;
 }
