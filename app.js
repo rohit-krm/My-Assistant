@@ -1,11 +1,6 @@
 // =========================================================
-// APNA APPS SCRIPT '/exec' URL:
+// app.js - Core Chat Engine, Instant UI Boot, Voice & Attachments
 // =========================================================
-const APPS_SCRIPT_API_URL = "https://script.google.com/macros/s/AKfycbxOxUN1RcHShfhXOCjyRoXQO8yq_uZ2Ej6FA0TYbYibriV_EJMMdDSOG0CTJjI3vwdj/exec";
-
-const MAX_FILE_BYTES = 30 * 1024 * 1024; // 30 MB Max
-const MAX_PDF_PAGES = 300;              // 300 Pages Max
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 // 1. Custom Saarthi PWA Manifest Setup
 (function setupSaarthiPWA() {
@@ -98,9 +93,7 @@ function triggerInstallApp() {
   }
 }
 
-// =========================================================
 // 2. Sticky Header + Chrome Browser Keyboard Clearance Fix
-// =========================================================
 function syncViewportHeight() {
   const shell = document.getElementById('appShell');
   const inputWrap = document.getElementById('messageInput')?.closest('.wa-wallpaper');
@@ -132,24 +125,13 @@ if (window.visualViewport) {
 }
 window.addEventListener('resize', syncViewportHeight);
 
-// =========================================================
-// 3. App State, Instant Boot & Smart Send Lock
-// =========================================================
+// 3. Core Chat State
 let currentFontSize = Number(localStorage.getItem('gyanhub_font')) || 17;
 let allAssistants = [];
 let allModes = [];
 let activeAssistant = null;
 let activeModeId = null;
 let pendingAttachment = null;
-let currentUserProfile = null;
-let isBackendConnected = false;
-
-// Pending Approval Polling & 3-Click Cooldown State
-let pendingUserEmail = null;
-let pendingAutoPollTimer = null;
-let manualCheckAttempts = 0;
-let cooldownSecondsLeft = 0;
-let cooldownIntervalTimer = null;
 
 // Continuous Voice State
 let isRecordingVoice = false;
@@ -158,58 +140,12 @@ let finalVoiceBuffer = "";
 let interimVoiceBuffer = "";
 let capturedVoiceText = "";
 
-const ASSISTANT_PALETTES = {
-  'ACU': {
-    headerBg: '#075e54',
-    accentBg: '#00a884',
-    chatCanvas: '#e8e2d7',
-    userBubble: '#dcf8c6',
-    chipBg: 'bg-emerald-50 text-emerald-900 border-emerald-200',
-    sideActive: 'bg-emerald-50 border-emerald-200',
-    sideBadge: 'bg-emerald-700'
-  },
-  'VASTU': {
-    headerBg: '#9a3412',
-    accentBg: '#c2410c',
-    chatCanvas: '#f3ebe3',
-    userBubble: '#ffedd5',
-    chipBg: 'bg-amber-50 text-amber-900 border-amber-200',
-    sideActive: 'bg-amber-50 border-amber-200',
-    sideBadge: 'bg-amber-700'
-  },
-  'GARDEN': {
-    headerBg: '#15803d',
-    accentBg: '#16a34a',
-    chatCanvas: '#eef5ee',
-    userBubble: '#dcfce7',
-    chipBg: 'bg-green-50 text-green-900 border-green-200',
-    sideActive: 'bg-green-50 border-green-200',
-    sideBadge: 'bg-green-700'
-  }
-};
-
-function getPalette(astId) {
-  const key = (astId || 'ACU').toUpperCase();
-  return ASSISTANT_PALETTES[key] || {
-    headerBg: '#1e3a8a',
-    accentBg: '#2563eb',
-    chatCanvas: '#e6ecf2',
-    userBubble: '#dbeafe',
-    chipBg: 'bg-blue-50 text-blue-900 border-blue-200',
-    sideActive: 'bg-blue-50 border-blue-200',
-    sideBadge: 'bg-blue-700'
-  };
-}
-
-// Purge legacy un-scoped chat keys so no user ever sees another account's messages
 function purgeLegacyUnscopedChats() {
   try {
     const keysToRemove = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('gyanhub_30d_')) {
-        keysToRemove.push(k);
-      }
+      if (k && k.startsWith('gyanhub_30d_')) keysToRemove.push(k);
     }
     keysToRemove.forEach(k => localStorage.removeItem(k));
   } catch (e) {}
@@ -222,13 +158,8 @@ document.addEventListener('DOMContentLoaded', () => {
   updateInstallMenuState();
   buildWaveBars();
 
-  // 1. Render cached UI structure in 0.05s before network responds
   hydrateFromBootstrapCache();
-
-  // 2. Check user session / pending approval state
   checkLogin();
-
-  // 3. Connect & sync latest config/assistants in background
   fetchBootstrapData(false);
 
   document.addEventListener('click', (e) => {
@@ -250,325 +181,7 @@ function buildWaveBars() {
   }
 }
 
-function callBackend(action, dataObj) {
-  if (!APPS_SCRIPT_API_URL || APPS_SCRIPT_API_URL.includes("YAHAN_APNA")) {
-    return Promise.reject(new Error("APPS_SCRIPT_API_URL सेट नहीं है।"));
-  }
-  return fetch(APPS_SCRIPT_API_URL, {
-    method: 'POST',
-    redirect: 'follow',
-    body: JSON.stringify({ action, ...dataObj })
-  }).then(r => r.json());
-}
-
-// =========================================================
-// 4. Google Sign-In, Spinner, Pending Approval & Auto-Login
-// =========================================================
-function loadSavedUserSession() {
-  try {
-    const raw = localStorage.getItem('saarthi_google_user');
-    return raw ? JSON.parse(raw) : null;
-  } catch (e) { return null; }
-}
-
-function saveUserSession(userObj) {
-  currentUserProfile = userObj;
-  pendingUserEmail = null;
-  localStorage.removeItem('saarthi_pending_email');
-  stopPendingAutoPoll();
-  localStorage.setItem('saarthi_google_user', JSON.stringify(userObj));
-  renderUserProfileAndCredits(userObj);
-  if (activeAssistant) {
-    renderChatMessages(activeAssistant, getPalette(activeAssistant.id), false);
-  }
-}
-
-function renderUserProfileAndCredits(u) {
-  if (!u) return;
-  const initial = (u.fullName || u.email || 'U').charAt(0).toUpperCase();
-
-  const headerImg = document.getElementById('headerUserDpImg');
-  const headerFb = document.getElementById('headerUserDpFallback');
-  const menuImg = document.getElementById('menuUserDpImg');
-
-  if (u.dpUrl) {
-    headerImg.src = u.dpUrl;
-    headerImg.classList.remove('hidden');
-    headerFb.classList.add('hidden');
-    menuImg.src = u.dpUrl;
-    menuImg.classList.remove('hidden');
-  } else {
-    headerImg.classList.add('hidden');
-    headerFb.textContent = initial;
-    headerFb.classList.remove('hidden');
-    menuImg.classList.add('hidden');
-  }
-
-  document.getElementById('sidebarUserName').textContent = u.fullName || u.email;
-  document.getElementById('userInitialAvatar').textContent = initial;
-  document.getElementById('menuUserName').textContent = u.fullName || 'User';
-  document.getElementById('menuUserEmail').textContent = u.email || '';
-
-  const used = Number(u.todayUsed) || 0;
-  const total = Number(u.totalAllowed) || 10;
-  const bonus = Number(u.bonusCredits) || 0;
-  const rem = Math.max(0, total - used);
-  const pct = Math.min(100, Math.round((used / Math.max(1, total)) * 100));
-
-  document.getElementById('menuCreditRatio').textContent = `${used} / ${total} Used`;
-  document.getElementById('menuRemainingText').textContent = `${rem} शेष`;
-
-  const bar = document.getElementById('menuCreditBar');
-  bar.style.width = pct + '%';
-  bar.className = `h-full rounded-full transition-all duration-300 ${rem === 0 ? 'bg-rose-600' : (rem <= 2 ? 'bg-amber-500' : 'bg-emerald-600')}`;
-
-  const bonusBadge = document.getElementById('menuBonusBadge');
-  if (bonus > 0) {
-    bonusBadge.textContent = `+${bonus} Bonus Active`;
-    bonusBadge.classList.remove('hidden');
-  } else {
-    bonusBadge.classList.add('hidden');
-  }
-}
-
-function showAuthModalView(viewName, emailForPending, customMsg) {
-  const modal = document.getElementById('authModal');
-  const signInSec = document.getElementById('googleSignInSection');
-  const spinnerSec = document.getElementById('authVerifyingSpinner');
-  const pendingSec = document.getElementById('authPendingSection');
-  const errEl = document.getElementById('authErrorMsg');
-
-  modal.classList.remove('hidden');
-  modal.classList.add('flex');
-  errEl.classList.add('hidden');
-
-  signInSec.classList.add('hidden');
-  spinnerSec.classList.add('hidden');
-  spinnerSec.classList.remove('flex');
-  pendingSec.classList.add('hidden');
-
-  if (viewName === 'SIGN_IN') {
-    document.getElementById('authModalTitle').textContent = 'Saarthi में स्वागत है';
-    document.getElementById('authModalSub').innerHTML = 'सहायक से चर्चा करने के लिए अपने सत्यापित <b>Gmail खाते</b> से लॉगिन करें।';
-    signInSec.classList.remove('hidden');
-    if (customMsg) {
-      errEl.textContent = customMsg;
-      errEl.classList.remove('hidden');
-    }
-  } else if (viewName === 'VERIFYING') {
-    document.getElementById('authModalTitle').textContent = 'खाता सत्यापन';
-    document.getElementById('authModalSub').textContent = 'कृपया कुछ क्षण प्रतीक्षा करें...';
-    spinnerSec.classList.remove('hidden');
-    spinnerSec.classList.add('flex');
-  } else if (viewName === 'PENDING') {
-    document.getElementById('authModalTitle').textContent = 'पंजीकरण प्राप्त हुआ';
-    document.getElementById('authModalSub').textContent = 'व्यवस्थापक की स्वीकृति मिलते ही ऐप अपने-आप खुल जाएगा।';
-    pendingSec.classList.remove('hidden');
-    if (emailForPending) {
-      pendingUserEmail = emailForPending.toLowerCase().trim();
-      localStorage.setItem('saarthi_pending_email', pendingUserEmail);
-      document.getElementById('pendingUserEmailBadge').textContent = pendingUserEmail;
-    }
-    if (customMsg) {
-      document.getElementById('pendingStatusMessage').textContent = customMsg;
-    }
-    lucide.createIcons();
-    startPendingAutoPoll();
-  }
-}
-
-function initGoogleSignInButton(clientId) {
-  if (!clientId || clientId === "PASTE_GOOGLE_CLIENT_ID_HERE") return;
-  if (typeof google === 'undefined' || !google.accounts || !google.accounts.id) {
-    setTimeout(() => initGoogleSignInButton(clientId), 400);
-    return;
-  }
-
-  google.accounts.id.initialize({
-    client_id: clientId,
-    callback: handleGoogleCredentialResponse
-  });
-
-  const btnWrap = document.getElementById('googleSignInBtnWrap');
-  if (btnWrap) {
-    btnWrap.innerHTML = '';
-    google.accounts.id.renderButton(btnWrap, {
-      theme: 'filled_blue',
-      size: 'large',
-      shape: 'pill',
-      text: 'signin_with',
-      width: 260
-    });
-  }
-}
-
-function handleGoogleCredentialResponse(response) {
-  showAuthModalView('VERIFYING');
-
-  callBackend('googleLogin', { idToken: response.credential, deviceInfo: navigator.userAgent })
-    .then(res => {
-      if (res && res.success && res.user) {
-        saveUserSession(res.user);
-        document.getElementById('authModal').classList.add('hidden');
-        document.getElementById('authModal').classList.remove('flex');
-        showToast(`स्वागत है, ${res.user.fullName}!`);
-      } else if (res && res.status === 'PENDING') {
-        const em = (res.user && res.user.email) || '';
-        showAuthModalView('PENDING', em, res.message);
-      } else {
-        showAuthModalView('SIGN_IN', null, (res && res.message) || 'लॉगिन अस्वीकृत।');
-      }
-    })
-    .catch(err => {
-      showAuthModalView('SIGN_IN', null, 'कनेक्शन त्रुटि: ' + err.message);
-    });
-}
-
-function startPendingAutoPoll() {
-  stopPendingAutoPoll();
-  if (!pendingUserEmail) return;
-  pendingAutoPollTimer = setInterval(() => {
-    if (!pendingUserEmail || currentUserProfile) {
-      stopPendingAutoPoll();
-      return;
-    }
-    pollSessionApprovalSilently(false);
-  }, 15000); // Auto-checks every 15 seconds
-}
-
-function stopPendingAutoPoll() {
-  if (pendingAutoPollTimer) {
-    clearInterval(pendingAutoPollTimer);
-    pendingAutoPollTimer = null;
-  }
-}
-
-function manualCheckApprovalStatus() {
-  if (!pendingUserEmail || cooldownSecondsLeft > 0) return;
-
-  manualCheckAttempts++;
-  const icon = document.getElementById('checkApprovalIcon');
-  if (icon) icon.classList.add('animate-spin');
-
-  pollSessionApprovalSilently(true).finally(() => {
-    if (icon) icon.classList.remove('animate-spin');
-    if (!currentUserProfile && manualCheckAttempts >= 3) {
-      startApprovalButtonCooldown(30);
-    }
-  });
-}
-
-function startApprovalButtonCooldown(seconds) {
-  cooldownSecondsLeft = seconds;
-  const btn = document.getElementById('checkApprovalBtn');
-  const txt = document.getElementById('checkApprovalBtnText');
-  const note = document.getElementById('cooldownNoticeText');
-
-  if (btn) btn.disabled = true;
-  if (note) {
-    note.textContent = `अधिक बार जांचने के कारण कृपया ${cooldownSecondsLeft} सेकंड प्रतीक्षा करें...`;
-    note.classList.remove('hidden');
-  }
-
-  if (cooldownIntervalTimer) clearInterval(cooldownIntervalTimer);
-  cooldownIntervalTimer = setInterval(() => {
-    cooldownSecondsLeft--;
-    if (cooldownSecondsLeft <= 0) {
-      clearInterval(cooldownIntervalTimer);
-      cooldownIntervalTimer = null;
-      manualCheckAttempts = 0;
-      if (btn) btn.disabled = false;
-      if (txt) txt.textContent = 'अप्रूवल स्थिति जांचें';
-      if (note) note.classList.add('hidden');
-    } else {
-      if (txt) txt.textContent = `प्रतीक्षा करें (${cooldownSecondsLeft}s)`;
-      if (note) note.textContent = `कृपया ${cooldownSecondsLeft} सेकंड बाद पुनः प्रयास करें (बैकग्राउंड में ऑटो-चेक जारी है)`;
-    }
-  }, 1000);
-}
-
-function pollSessionApprovalSilently(isManualClick) {
-  if (!pendingUserEmail) return Promise.resolve();
-  return callBackend('checkSession', { email: pendingUserEmail })
-    .then(res => {
-      if (res && res.allowed && res.credits) {
-        saveUserSession(res.credits);
-        document.getElementById('authModal').classList.add('hidden');
-        document.getElementById('authModal').classList.remove('flex');
-        showToast(`स्वीकृति मिल गई! स्वागत है, ${res.credits.fullName}`);
-      } else if (res && res.code === 'REVOKED') {
-        resetToGoogleSignIn(res.reason);
-      } else if (isManualClick) {
-        showToast('अभी भी स्वीकृति की प्रतीक्षा है। कृपया थोड़ी देर बाद जांचें।');
-      }
-    })
-    .catch(() => {});
-}
-
-function resetToGoogleSignIn(msg) {
-  stopPendingAutoPoll();
-  pendingUserEmail = null;
-  manualCheckAttempts = 0;
-  localStorage.removeItem('saarthi_pending_email');
-  showAuthModalView('SIGN_IN', null, msg || '');
-}
-
-function checkLogin() {
-  const saved = loadSavedUserSession();
-  const savedPending = localStorage.getItem('saarthi_pending_email');
-
-  if (!saved || !saved.email) {
-    if (savedPending) {
-      showAuthModalView('PENDING', savedPending);
-      pollSessionApprovalSilently(false);
-    } else {
-      showAuthModalView('SIGN_IN');
-    }
-    return;
-  }
-
-  currentUserProfile = saved;
-  renderUserProfileAndCredits(saved);
-
-  callBackend('checkSession', { email: saved.email })
-    .then(res => {
-      if (res && res.allowed && res.credits) {
-        saveUserSession(res.credits);
-      } else if (res && res.code === 'PENDING') {
-        localStorage.removeItem('saarthi_google_user');
-        currentUserProfile = null;
-        showAuthModalView('PENDING', saved.email, res.reason);
-      } else if (res && res.code === 'REVOKED') {
-        localStorage.removeItem('saarthi_google_user');
-        currentUserProfile = null;
-        showAuthModalView('SIGN_IN', null, res.reason);
-      }
-    })
-    .catch(() => {});
-}
-
-function logoutUser() {
-  stopPendingAutoPoll();
-  localStorage.removeItem('saarthi_google_user');
-  localStorage.removeItem('saarthi_pending_email');
-  currentUserProfile = null;
-  pendingUserEmail = null;
-
-  document.getElementById('headerDropdown').classList.add('hidden');
-  document.getElementById('headerUserDpImg').classList.add('hidden');
-  document.getElementById('headerUserDpFallback').textContent = 'U';
-  document.getElementById('headerUserDpFallback').classList.remove('hidden');
-
-  // Clear visible chat immediately on logout so next user never sees it
-  if (activeAssistant) {
-    renderChatMessages(activeAssistant, getPalette(activeAssistant.id), false);
-  }
-  showAuthModalView('SIGN_IN');
-}
-
-// =========================================================
-// 5. Instant Cache Hydration, Bootstrap & Smart Send Lock
-// =========================================================
+// 4. Instant Cache Hydration, Bootstrap & Smart Send Lock
 function setConnectionUI(connected, subtitle) {
   isBackendConnected = Boolean(connected);
   const badge = document.getElementById('headerConnBadge');
@@ -580,17 +193,14 @@ function setConnectionUI(connected, subtitle) {
   if (connected) {
     badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-400/20 text-emerald-100 border border-emerald-300/30 shrink-0';
     badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span> Connected';
-    const cleanSub = (subtitle || '').replace(/^[●\s]*ऑनलाइन\s*[•·-]?\s*/i, '').trim();
-    subEl.textContent = cleanSub;
+    subEl.textContent = (subtitle || '').replace(/^[●\s]*ऑनलाइन\s*[•·-]?\s*/i, '').trim();
     sideText.textContent = 'Backend Synced';
     pingDot.className = 'animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75';
     solidDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500';
   } else {
     badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-400/20 text-amber-100 border border-amber-300/30 shrink-0';
     badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-300"></span> कनेक्ट हो रहा है...';
-    if (subtitle) {
-      subEl.textContent = (subtitle || '').replace(/^[●\s]*ऑनलाइन\s*[•·-]?\s*/i, '').trim();
-    }
+    if (subtitle) subEl.textContent = (subtitle || '').replace(/^[●\s]*ऑनलाइन\s*[•·-]?\s*/i, '').trim();
     sideText.textContent = 'Connecting...';
     pingDot.className = 'animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75';
     solidDot.className = 'relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500';
@@ -603,16 +213,14 @@ function hydrateFromBootstrapCache() {
     const raw = localStorage.getItem('saarthi_bootstrap_cache');
     if (!raw) return;
     const cached = JSON.parse(raw);
-    if (cached.googleClientId) {
-      initGoogleSignInButton(cached.googleClientId);
-    }
+    if (cached.googleClientId) initGoogleSignInButton(cached.googleClientId);
     if (cached.assistants && cached.assistants.length > 0) {
       allAssistants = cached.assistants;
       allModes = cached.modes || [];
       renderSidebar();
       const savedId = localStorage.getItem('gyanhub_active_ast');
       const initialId = allAssistants.some(a => a.id === savedId) ? savedId : allAssistants[0].id;
-      selectAssistant(initialId, false); // Render UI immediately while still Connecting...
+      selectAssistant(initialId, false);
     }
   } catch (e) {}
 }
@@ -621,9 +229,7 @@ function fetchBootstrapData(forceClear = false) {
   setConnectionUI(false, activeAssistant ? activeAssistant.subtitle : '');
   callBackend(forceClear ? 'refreshCache' : 'bootstrap', {})
     .then(res => {
-      if (res && res.googleClientId) {
-        initGoogleSignInButton(res.googleClientId);
-      }
+      if (res && res.googleClientId) initGoogleSignInButton(res.googleClientId);
       if (res && res.success && res.assistants && res.assistants.length > 0) {
         allAssistants = res.assistants;
         allModes = res.modes || [];
@@ -633,7 +239,6 @@ function fetchBootstrapData(forceClear = false) {
           modes: allModes
         }));
         renderSidebar();
-
         const savedId = localStorage.getItem('gyanhub_active_ast');
         const initialId = allAssistants.some(a => a.id === savedId) ? savedId : allAssistants[0].id;
         selectAssistant(initialId, true);
@@ -646,19 +251,11 @@ function syncBackendModes() {
   const icon = document.getElementById('syncIcon');
   icon.classList.add('animate-spin');
   fetchBootstrapData(true);
-  if (currentUserProfile && currentUserProfile.email) {
-    checkLogin();
-  }
+  if (currentUserProfile && currentUserProfile.email) checkLogin();
   setTimeout(() => {
     icon.classList.remove('animate-spin');
     showToast('सभी असिस्टेंट और मोड्स सिंक हो गए हैं');
   }, 900);
-}
-
-function formatDisplayName(ast) {
-  if (ast.id.toUpperCase() === 'ACU') return 'Acupressure Assistant';
-  if (ast.id.toUpperCase() === 'VASTU') return 'Vastu Assistant';
-  return ast.name;
 }
 
 function renderSidebar() {
@@ -671,7 +268,7 @@ function renderSidebar() {
     const modeCount = allModes.filter(m => m.assistantId === ast.id).length;
     const cleanSub = (ast.subtitle || '').replace(/^[●\s]*ऑनलाइन\s*[•·-]?\s*/i, '').trim();
     const displayName = formatDisplayName(ast);
-    const iconName = ast.icon || (ast.id.toUpperCase() === 'VASTU' ? 'compass' : 'sprout');
+    const iconName = getAssistantIcon(ast);
 
     return `
       <button onclick="selectAssistant('${ast.id}', isBackendConnected)" class="w-full flex items-center gap-3 p-2.5 rounded-xl text-left transition-all ${isSelected ? `${p.sideActive} border shadow-2xs` : 'hover:bg-slate-100 border border-transparent'}">
@@ -705,21 +302,17 @@ function selectAssistant(id, markConnected = isBackendConnected) {
   document.documentElement.style.setProperty('--user-bubble', p.userBubble);
   document.getElementById('metaThemeColor').setAttribute('content', p.headerBg);
 
-  const iconName = ast.icon || (ast.id.toUpperCase() === 'VASTU' ? 'compass' : 'sprout');
-  const headerAvatar = document.getElementById('headerAvatar');
-  headerAvatar.innerHTML = `<i data-lucide="${iconName}" class="w-5 h-5"></i>`;
-
+  const iconName = getAssistantIcon(ast);
+  document.getElementById('headerAvatar').innerHTML = `<i data-lucide="${iconName}" class="w-5 h-5"></i>`;
   document.getElementById('headerTitle').textContent = formatDisplayName(ast);
   document.getElementById('messageInput').placeholder = ast.placeholder || 'अपना प्रश्न लिखें...';
   setConnectionUI(markConnected, ast.subtitle);
 
   const astModes = allModes.filter(m => m.assistantId === ast.id);
   const rememberedMode = localStorage.getItem(getSavedModeKey(ast.id));
-  if (rememberedMode && astModes.some(m => m.modeId === rememberedMode)) {
-    activeModeId = rememberedMode;
-  } else {
-    activeModeId = astModes.length > 0 ? astModes[0].modeId : 'DEFAULT';
-  }
+  activeModeId = (rememberedMode && astModes.some(m => m.modeId === rememberedMode))
+    ? rememberedMode
+    : (astModes.length > 0 ? astModes[0].modeId : 'DEFAULT');
 
   renderSidebar();
   renderModesBar(astModes);
@@ -744,18 +337,14 @@ function renderModesBar(modesList) {
 
 function selectMode(modeId) {
   activeModeId = modeId;
-  if (activeAssistant) {
-    localStorage.setItem(getSavedModeKey(activeAssistant.id), modeId);
-  }
+  if (activeAssistant) localStorage.setItem(getSavedModeKey(activeAssistant.id), modeId);
   const astModes = allModes.filter(m => m.assistantId === activeAssistant.id);
   renderModesBar(astModes);
   const mObj = astModes.find(m => m.modeId === modeId);
   if (mObj) showToast('मोड सेव किया गया: ' + mObj.label.replace('(Default)', '').trim());
 }
 
-// =========================================================
-// 6. Strict Per-User Chat History & Top-Locked Typewriter Reveal
-// =========================================================
+// 5. Strict Per-User Chat History & Top-Locked Typewriter Reveal
 function getStorageKey(astId) {
   const emailKey = (currentUserProfile && currentUserProfile.email)
     ? currentUserProfile.email.toLowerCase().trim()
@@ -855,9 +444,7 @@ function streamFormattedWords(bodyId, footerId, fullHtml) {
   if (!bodyEl) return;
 
   const cardEl = bodyEl.closest('.msg-animate');
-  if (cardEl) {
-    cardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
+  if (cardEl) cardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   const tokens = fullHtml.match(/(<[^>]+>|[^\s<]+|\s+)/g) || [fullHtml];
   let idx = 0;
@@ -868,9 +455,7 @@ function streamFormattedWords(bodyId, footerId, fullHtml) {
     while (idx < tokens.length && wordsAdded < 2) {
       const tok = tokens[idx++];
       currentHtml += tok;
-      if (!tok.startsWith('<') && tok.trim().length > 0) {
-        wordsAdded++;
-      }
+      if (!tok.startsWith('<') && tok.trim().length > 0) wordsAdded++;
     }
     bodyEl.innerHTML = currentHtml;
 
@@ -884,9 +469,7 @@ function streamFormattedWords(bodyId, footerId, fullHtml) {
   step();
 }
 
-// =========================================================
-// 7. Input, Emoji, Continuous Voice & Smart Send Lock
-// =========================================================
+// 6. Input, Emoji, Continuous Voice & Smart Send Lock
 function toggleEmojiTray() {
   document.getElementById('emojiPickerTray').classList.toggle('hidden');
 }
@@ -917,7 +500,6 @@ function updatePrimaryActionBtn() {
   const hasFile = pendingAttachment !== null;
   const isSendMode = hasText || hasFile;
 
-  // Dim Send button while backend is still Connecting... (Mic stays fully active)
   if (isSendMode && !isBackendConnected) {
     btn.classList.add('opacity-50', 'cursor-not-allowed');
   } else {
@@ -998,17 +580,12 @@ function launchSpeechEngine() {
       let newInterim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const txt = ev.results[i][0].transcript;
-        if (ev.results[i].isFinal) {
-          finalVoiceBuffer += (finalVoiceBuffer ? ' ' : '') + txt.trim();
-        } else {
-          newInterim += txt;
-        }
+        if (ev.results[i].isFinal) finalVoiceBuffer += (finalVoiceBuffer ? ' ' : '') + txt.trim();
+        else newInterim += txt;
       }
       interimVoiceBuffer = newInterim.trim();
       capturedVoiceText = (finalVoiceBuffer + (interimVoiceBuffer ? ' ' + interimVoiceBuffer : '')).trim();
-      if (capturedVoiceText) {
-        document.getElementById('voiceLiveLabel').textContent = '✓ ' + capturedVoiceText.slice(-18);
-      }
+      if (capturedVoiceText) document.getElementById('voiceLiveLabel').textContent = '✓ ' + capturedVoiceText.slice(-18);
     };
 
     recognition.onerror = (ev) => {
@@ -1020,9 +597,7 @@ function launchSpeechEngine() {
 
     recognition.onend = () => {
       if (isRecordingVoice && !document.hidden) {
-        setTimeout(() => {
-          if (isRecordingVoice && !document.hidden) launchSpeechEngine();
-        }, 150);
+        setTimeout(() => { if (isRecordingVoice && !document.hidden) launchSpeechEngine(); }, 150);
       }
     };
 
@@ -1036,9 +611,7 @@ document.addEventListener('visibilitychange', () => {
     showToast('स्क्रीन बंद/बदलने के कारण माइक बंद किया गया');
   }
 });
-window.addEventListener('pagehide', () => {
-  if (isRecordingVoice) cancelVoiceRecording();
-});
+window.addEventListener('pagehide', () => { if (isRecordingVoice) cancelVoiceRecording(); });
 
 function stopVoiceUI() {
   isRecordingVoice = false;
@@ -1052,10 +625,7 @@ function stopVoiceUI() {
 function finishVoiceRecording() {
   const spoken = (capturedVoiceText || finalVoiceBuffer).trim();
   isRecordingVoice = false;
-  if (recognition) {
-    try { recognition.abort(); } catch (e) {}
-    recognition = null;
-  }
+  if (recognition) { try { recognition.abort(); } catch (e) {} recognition = null; }
   stopVoiceUI();
   if (spoken) {
     const inp = document.getElementById('messageInput');
@@ -1067,14 +637,9 @@ function finishVoiceRecording() {
 }
 
 function cancelVoiceRecording() {
-  capturedVoiceText = "";
-  finalVoiceBuffer = "";
-  interimVoiceBuffer = "";
+  capturedVoiceText = ""; finalVoiceBuffer = ""; interimVoiceBuffer = "";
   isRecordingVoice = false;
-  if (recognition) {
-    try { recognition.abort(); } catch (e) {}
-    recognition = null;
-  }
+  if (recognition) { try { recognition.abort(); } catch (e) {} recognition = null; }
   stopVoiceUI();
   updatePrimaryActionBtn();
 }
@@ -1186,9 +751,7 @@ function removeAttachment() {
   updatePrimaryActionBtn();
 }
 
-// =========================================================
-// 8. Send Query with Connection Lock, Gmail Guard & Credit Check
-// =========================================================
+// 7. Send Query & Response Handling
 function sendSuggested(q) {
   if (!isBackendConnected) {
     showToast('सर्वर से जुड़ रहा है, कृपया 1–2 सेकंड प्रतीक्षा करें...');
@@ -1283,9 +846,7 @@ function sendChatQuery() {
       const ld = document.getElementById('shimmerLoaderCard');
       if (ld) ld.remove();
 
-      if (res && res.credits) {
-        saveUserSession(res.credits);
-      }
+      if (res && res.credits) saveUserSession(res.credits);
 
       if (!res || !res.success) {
         if (res && res.errorCode === 'QUOTA_EXCEEDED') {
@@ -1326,9 +887,7 @@ function sendChatQuery() {
     });
 }
 
-// =========================================================
-// 9. UI & Rich Text Citation Formatting Helpers
-// =========================================================
+// 8. UI Helpers
 function clearCurrentChat() {
   if (!activeAssistant) return;
   localStorage.removeItem(getStorageKey(activeAssistant.id));
@@ -1384,38 +943,4 @@ function showToast(msg) {
 function scrollToBottom() {
   const c = document.getElementById('chatContainer');
   c.scrollTop = c.scrollHeight;
-}
-
-function escapeHtml(s) {
-  return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function escapeJs(s) {
-  return (s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-}
-
-function formatRichText(text) {
-  let safe = escapeHtml(text);
-
-  // Strip stray horizontal divider lines (---) before citations
-  safe = safe.replace(/\n\s*---+\s*\n/g, '\n\n');
-
-  // Render any "संदर्भ: ..." citation line in small, subtle muted italic text
-  safe = safe.replace(/(?:^|\n)[*_]*(संदर्भ\s*:[^\n*_]+)[*_]*\s*$/g, '\n<span class="ai-ref-note">$1</span>');
-
-  const lines = safe.split('\n');
-  if (lines.length > 2) {
-    const lastLine = lines[lines.length - 1].trim();
-    if (/^\*\*[^*]+\*\*$/.test(lastLine)) {
-      lines[lines.length - 1] = lastLine.replace(/^\*\*|\*\*$/g, '');
-      safe = lines.join('\n');
-    }
-  }
-
-  safe = safe.replace(/^#{1,4}\s+(.+)$/gm, '<span class="ai-heading">$1</span>');
-  safe = safe.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
-  safe = safe.replace(/(?<!\w)\*([^*\n]+)\*(?!\w)/g, '<b>$1</b>');
-  safe = safe.replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, '<em>$1</em>');
-  safe = safe.replace(/^[*-]\s+(.+)$/gm, '• $1');
-  return safe;
 }
