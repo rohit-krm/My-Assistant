@@ -25,6 +25,36 @@ function updateInstallMenuState() {
   }
 }
 
+function isChatCloudSharingEnabled() {
+  return localStorage.getItem('saarthi_share_chat') !== 'false'; // Default ON
+}
+
+function updateCloudShareSwitchUI() {
+  const enabled = isChatCloudSharingEnabled();
+  const sw = document.getElementById('cloudShareSwitch');
+  const knob = document.getElementById('cloudShareKnob');
+  const icon = document.getElementById('cloudShareIcon');
+  if (!sw || !knob) return;
+
+  if (enabled) {
+    sw.className = 'w-9 h-5 rounded-full bg-emerald-600 p-0.5 transition-colors flex items-center';
+    knob.className = 'w-4 h-4 rounded-full bg-white shadow-xs transform translate-x-4 transition-transform';
+    if (icon) icon.className = 'w-4 h-4 text-emerald-600';
+  } else {
+    sw.className = 'w-9 h-5 rounded-full bg-slate-300 p-0.5 transition-colors flex items-center';
+    knob.className = 'w-4 h-4 rounded-full bg-white shadow-xs transform translate-x-0 transition-transform';
+    if (icon) icon.className = 'w-4 h-4 text-slate-400';
+  }
+}
+
+function toggleChatCloudSharing(e) {
+  if (e) e.stopPropagation();
+  const nextState = !isChatCloudSharingEnabled();
+  localStorage.setItem('saarthi_share_chat', nextState ? 'true' : 'false');
+  updateCloudShareSwitchUI();
+  showToast(nextState ? 'चैट इतिहास क्लाउड पर सेव होगा ✓' : 'प्राइवेट मोड: अब चैट क्लाउड पर सेव नहीं होगी');
+}
+
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
@@ -121,6 +151,7 @@ document.addEventListener('DOMContentLoaded', () => {
   syncViewportHeight();
   updateFontDisplay();
   updateInstallMenuState();
+  updateCloudShareSwitchUI();
   buildWaveBars();
 
   hydrateFromBootstrapCache();
@@ -816,6 +847,7 @@ function sendChatQuery() {
     attachmentData: attObj ? { mimeType: attObj.mimeType, base64: attObj.base64, fileName: attObj.fileName } : null,
     userEmail: currentUserProfile.email,
     userName: currentUserProfile.fullName,
+    saveChatToCloud: isChatCloudSharingEnabled(),
     history: priorHistory
   };
 
