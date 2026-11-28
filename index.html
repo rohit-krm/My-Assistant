@@ -170,6 +170,16 @@
                   </div>
                 </div>
 
+                <button type="button" onclick="toggleChatCloudSharing(event)" class="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center justify-between border-b border-slate-100">
+                  <span class="flex items-center gap-2.5">
+                    <i data-lucide="shield-check" id="cloudShareIcon" class="w-4 h-4 text-emerald-600"></i>
+                    <span>चैट क्लाउड पर सेव करें</span>
+                  </span>
+                  <span id="cloudShareSwitch" class="w-9 h-5 rounded-full bg-emerald-600 p-0.5 transition-colors flex items-center">
+                    <span id="cloudShareKnob" class="w-4 h-4 rounded-full bg-white shadow-xs transform translate-x-4 transition-transform"></span>
+                  </span>
+                </button>
+
                 <button id="menuInstallBtn" onclick="triggerInstallApp()" class="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center justify-between">
                   <span class="flex items-center gap-2.5">
                     <i data-lucide="smartphone" class="w-4 h-4 text-slate-500"></i>
