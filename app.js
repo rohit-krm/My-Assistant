@@ -2,41 +2,6 @@
 // app.js - Core Chat Engine, Instant UI Boot, Voice & Attachments
 // =========================================================
 
-// 1. Custom Saarthi PWA Manifest Setup
-(function setupSaarthiPWA() {
-  const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#075e54"/><stop offset="100%" stop-color="#0d9488"/></linearGradient></defs>
-    <rect width="512" height="512" rx="115" fill="url(#g)"/>
-    <circle cx="256" cy="256" r="155" fill="none" stroke="#fcd34d" stroke-width="24"/>
-    <circle cx="256" cy="256" r="34" fill="#fcd34d"/>
-    <path d="M256 101v65M256 346v65M101 256h65M346 256h65M146 146l46 46M320 320l46 46M366 146l-46 46M192 320l-46 46" stroke="#fcd34d" stroke-width="20" stroke-linecap="round"/>
-  </svg>`;
-  const iconUrl = "data:image/svg+xml;base64," + btoa(iconSvg);
-
-  const appleIcon = document.createElement('link');
-  appleIcon.rel = 'apple-touch-icon';
-  appleIcon.href = iconUrl;
-  document.head.appendChild(appleIcon);
-
-  const manifest = {
-    name: "Saarthi - ज्ञान एवं उपचार मार्गदर्शक",
-    short_name: "Saarthi",
-    start_url: window.location.origin + window.location.pathname,
-    display: "standalone",
-    background_color: "#e8e2d7",
-    theme_color: "#075e54",
-    icons: [
-      { src: iconUrl, sizes: "192x192", type: "image/svg+xml", purpose: "any maskable" },
-      { src: iconUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
-    ]
-  };
-  const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
-  const link = document.createElement('link');
-  link.rel = 'manifest';
-  link.href = URL.createObjectURL(manifestBlob);
-  document.head.appendChild(link);
-})();
-
 let deferredInstallPrompt = null;
 function isStandaloneMode() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
