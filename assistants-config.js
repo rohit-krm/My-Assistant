@@ -28,7 +28,7 @@ const ASSISTANT_PALETTES = {
     chipBg: 'bg-emerald-50 text-emerald-900 border-emerald-200',
     sideActive: 'bg-emerald-50 border-emerald-200',
     sideBadge: 'bg-emerald-700',
-    defaultIcon: 'flower-2'
+    defaultIcon: 'heart-pulse'
   },
   'VASTU': {
     headerBg: '#9a3412',
