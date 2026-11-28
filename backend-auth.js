@@ -33,12 +33,21 @@ function loadSavedUserSession() {
 }
 
 function saveUserSession(userObj) {
-  currentUserProfile = userObj;
+  const prev = currentUserProfile || loadSavedUserSession() || {};
+  const mergedUser = {
+    ...prev,
+    ...userObj,
+    email: (userObj.email || prev.email || '').toLowerCase().trim(),
+    fullName: userObj.fullName || prev.fullName || 'User',
+    dpUrl: userObj.dpUrl !== undefined ? userObj.dpUrl : (prev.dpUrl || '')
+  };
+  
+  currentUserProfile = mergedUser;
   pendingUserEmail = null;
   localStorage.removeItem('saarthi_pending_email');
   stopPendingAutoPoll();
-  localStorage.setItem('saarthi_google_user', JSON.stringify(userObj));
-  renderUserProfileAndCredits(userObj);
+  localStorage.setItem('saarthi_google_user', JSON.stringify(mergedUser));
+  renderUserProfileAndCredits(mergedUser);
   if (typeof activeAssistant !== 'undefined' && activeAssistant && typeof renderChatMessages === 'function') {
     renderChatMessages(activeAssistant, getPalette(activeAssistant.id), false);
   }
